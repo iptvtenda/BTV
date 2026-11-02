@@ -1,79 +1,134 @@
+
 <!DOCTYPE html>
 <html lang="fa">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>BTV V8.0.4</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BTV V8.0.5</title>
 
 <style>
-body{
+*{box-sizing:border-box}
+
+html,body{
 margin:0;
-background:#070b14;
+width:100%;
+height:100%;
+background:#000;
 font-family:sans-serif;
-color:white;
-text-align:center;
+overflow:hidden;
 }
 
-.header{
-background:#0f1628;
-padding:12px;
-font-size:20px;
-color:#4da3ff;
-font-weight:bold;
+.playerShell{
+position:relative;
+width:100%;
+height:100%;
+background:#000;
+display:flex;
+align-items:center;
+justify-content:center;
 }
 
 video{
 width:100%;
-max-width:900px;
-background:black;
-margin-top:10px;
-border-radius:10px;
+height:100%;
+object-fit:contain;
+background:#000;
 }
 
-.controls button,
-.sectionBtns button{
-padding:7px 14px;
-margin:4px;
-border:none;
-border-radius:8px;
-background:#1f3a6b;
+.menuBar{
+position:absolute;
+top:15px;
+right:15px;
+z-index:20;
+display:flex;
+gap:8px;
+direction:rtl;
+}
+
+select{
+background:rgba(15,22,40,.94);
 color:white;
-font-size:13px;
-}
-
-.sectionBtns button.active{
-background:#2e6bff;
-}
-
-.sectionTitle{
-margin-top:10px;
-font-size:15px;
-color:#9ecbff;
-}
-
-.channels{
-display:grid;
-grid-template-columns:repeat(3,1fr);
-gap:6px;
-padding:10px;
-}
-
-.channels button{
-padding:9px;
-border:none;
+border:1px solid #347cff;
 border-radius:8px;
+padding:10px;
+font-size:14px;
+max-width:45vw;
+outline:none;
+}
+
+select option{
 background:#16233f;
 color:white;
+}
+
+#channelSelect{
+width:190px;
+}
+
+#sectionSelect{
+width:145px;
+}
+
+.fullscreenBtn{
+position:absolute;
+top:15px;
+left:15px;
+z-index:20;
+width:40px;
+height:40px;
+border:1px solid #347cff;
+border-radius:8px;
+background:rgba(15,22,40,.94);
+color:white;
+font-size:22px;
+cursor:pointer;
+}
+
+#message{
+position:absolute;
+bottom:20px;
+left:50%;
+transform:translateX(-50%);
+color:white;
+background:rgba(0,0,0,.65);
+padding:8px 14px;
+border-radius:8px;
 font-size:13px;
+z-index:15;
+pointer-events:none;
 }
 
-.channels button.active{
-background:#2e6bff;
+.playerShell:fullscreen{
+width:100vw;
+height:100vh;
 }
 
-@media (min-width:700px){
-.channels{
-grid-template-columns:repeat(5,1fr);
+@media(max-width:500px){
+.menuBar{
+top:10px;
+right:8px;
+left:8px;
+gap:5px;
+}
+
+#sectionSelect{
+width:115px;
+}
+
+#channelSelect{
+flex:1;
+width:auto;
+}
+
+select{
+font-size:12px;
+padding:9px 5px;
+}
+
+.fullscreenBtn{
+top:auto;
+bottom:15px;
+left:12px;
 }
 }
 </style>
@@ -81,147 +136,418 @@ grid-template-columns:repeat(5,1fr);
 
 <body>
 
-<div class="header">BTV V8.0.4</div>
+<div class="playerShell" id="playerShell">
 
-<video id="player" controls autoplay></video>
+<video id="player" autoplay playsinline controls></video>
 
+<div class="menuBar">
 
+<select id="sectionSelect">
+<option value="public">شبکه های عمومی</option>
+<option value="vip">VIP</option>
+</select>
 
-<div class="sectionBtns">
-<button id="btn1" onclick="showSection(1)">اینترنت ملی </button>
-<button id="btn2" onclick="showSection(2)">اینترنت</button>
+<select id="channelSelect">
+<option value="">انتخاب شبکه</option>
+</select>
+
 </div>
-<div id="sectionTitle" class="sectionTitle"></div>
-<div id="channels" class="channels"></div>
+
+<button class="fullscreenBtn"
+id="fullscreenBtn"
+onclick="toggleFullscreen()">⛶</button>
+
+<div id="message"></div>
+
+</div>
 
 <script>
 
+const PASSWORD = "150";
 
-const FREEZE_TIME = 10000
-const RELOAD_TIME = 10000
+const FREEZE_TIME = 10000;
+const RELOAD_TIME = 10000;
 
+const PLAYLISTS = {
+public:
+"https://raw.githubusercontent.com/iptvtenda/PL/refs/heads/main/playlist25.m3u",
 
-const channels=[
-{name:"الایام 1",url:"https://live.epress.ir/btv/a1/playlist.m3u8"},
-{name:"آفاق 2",url:"https://live.epress.ir/btv/a2/playlist.m3u8"},
-{name:"العهد 3",url:"https://live.epress.ir/btv/a3/playlist.m3u8"},
-{name:"الانوار2 4",url:"https://live.epress.ir/btv/a4/playlist.m3u8"},
-{name:"آی نیوز 5",url:"https://live.epress.ir/btv/a5/playlist.m3u8"},
-{name:"الاتجاه 6",url:"https://live.epress.ir/btv/a6/playlist.m3u8"},
-{name:"الجنوب 7",url:"https://live.epress.ir/btv/a7/playlist.m3u8"},
-{name:"المسیره 8",url:"https://live.epress.ir/btv/a8/playlist.m3u8"},
-{name:"ساحات 9",url:"https://live.epress.ir/btv/a9/playlist.m3u8"},
-{name:"نبا 10",url:"https://live.epress.ir/btv/a10/playlist.m3u8"},
-{name:"المیادین 11",url:"https://live.epress.ir/btv/a11/playlist.m3u8"},
-{name:"الاشراق 12",url:"https://live.epress.ir/btv/a12/playlist.m3u8"},
-{name:"تمدن 13",url:"https://live.epress.ir/btv/a13/playlist.m3u8"},
-{name:"القدس 14",url:"https://live.epress.ir/btv/a14/playlist.m3u8"},
-{name:"اون درد 15",url:"https://live.epress.ir/btv/a15/playlist.m3u8"},
-{name:"اینتر 16",url:"https://live.epress.ir/btv/a16/playlist.m3u8"},
-{name:"پیام 17",url:"https://live.epress.ir/btv/a17/playlist.m3u8"},
-{name:"الاولی 18",url:"https://live.epress.ir/btv/a18/playlist.m3u8"},
+vip:
+"https://raw.githubusercontent.com/iptvtenda/PL/refs/heads/main/vipplaylist25.m3u"
+};
 
-{name:"الاولی 1",url:"https://63b03f7689049.streamlock.net/live/_definst_/1tv/playlist.m3u8"},
-{name:"آی نیوز 2",url:"https://63b03f7689049.streamlock.net/live/_definst_/34/playlist.m3u8"},
-{name:"الاتجاه 3",url:"https://63b03f7689049.streamlock.net/live/_definst_/33/playlist.m3u8"},
-{name:"الغدیر 4",url:"https://63b03f7689049.streamlock.net/live/_definst_/2/playlist.m3u8"},
-{name:"النجبا 5",url:"https://63b03f7689049.streamlock.net/live/_definst_/3/playlist.m3u8"},
-{name:"الایام 6",url:"https://63b03f7689049.streamlock.net/live/_definst_/6/playlist.m3u8"},
-{name:"العهد 7",url:"https://63b03f7689049.streamlock.net/live/_definst_/7/playlist.m3u8"},
-{name:"شهاب 8",url:"https://63b03f7689049.streamlock.net/live/_definst_/67/playlist.m3u8"},
-{name:"آفاق 9",url:"https://63b03f7689049.streamlock.net/live/_definst_/1/playlist.m3u8"},
-{name:"الاتحاد 10",url:"https://63b03f7689049.streamlock.net/live/_definst_/30/playlist.m3u8"},
-{name:"الثقلین 11",url:"https://63b03f7689049.streamlock.net/live/_definst_/16/playlist.m3u8"},
-{name:"پیام 12",url:"https://63b03f7689049.streamlock.net/live/_definst_/17/playlist.m3u8"},
-{name:"الاشراق 13",url:"https://63b03f7689049.streamlock.net/live/_definst_/19/playlist.m3u8"},
-{name:"نبا 14",url:"https://63b03f7689049.streamlock.net/live/_definst_/20/playlist.m3u8"},
-{name:"النعیم 15",url:"https://63b03f7689049.streamlock.net/live/_definst_/22/playlist.m3u8"},
-{name:"المیادین 16",url:"https://63b03f7689049.streamlock.net/live/_definst_/66/playlist.m3u8"},
-{name:"الساحات 17",url:"https://63b03f7689049.streamlock.net/live/_definst_/10/playlist.m3u8"},
-{name:"الانوار2 18",url:"https://63b03f7689049.streamlock.net/live/_definst_/13/playlist.m3u8"},
-{name:"المسیره 19",url:"https://63b03f7689049.streamlock.net/live/_definst_/14/playlist.m3u8"},
+const video = document.getElementById("player");
+const shell = document.getElementById("playerShell");
 
-  
-{name:"BBC",url:"https://vs-hls-pushb-ww-live.akamaized.net/x=4/i=urn:bbc:pips:service:bbc_persian_tv/pc_hd_abr_v2.m3u8"},
-{name:"VOA",url:"https://voa-ingest.akamaized.net/hls/live/2033876/tvmc07/playlist.m3u8"},
-{name:"Iran int1",url:"https://dev-live.livetvstream.co.uk/LS-63503-4/index.m3u8"},
-{name:"Al arabiya",url:"https://live.alarabiya.net/alarabiapublish/alarabiya.smil/playlist.m3u8"},
-{name:"Al Jazeera",url:"https://live-hls-apps-aja-fa.getaj.net/AJA/index.m3u8"},
+const sectionSelect = document.getElementById("sectionSelect");
+const channelSelect = document.getElementById("channelSelect");
+const message = document.getElementById("message");
 
-]
+let section = "public";
+let channels = [];
 
-let video=document.getElementById("player")
-let current=0
-let section=1
-let freezeTimer
-let lastTime=0
+let playlistCache = {
+public:null,
+vip:null
+};
 
-function showSection(s){
-section=s
-document.getElementById("btn1").classList.toggle("active",s===1)
-document.getElementById("btn2").classList.toggle("active",s===2)
-build()
+let selected = {
+public:0,
+vip:0
+};
+
+let freezeTimer = null;
+let reloadTimer = null;
+let lastTime = -1;
+let loading = false;
+let playToken = 0;
+
+// ---------------- MESSAGE ----------------
+
+function showMessage(text){
+
+message.innerText = text;
+
 }
 
-function build(){
-let div=document.getElementById("channels")
-div.innerHTML=""
-let start=section===1?0:18
-let end=section===1?18:42
+// ---------------- VIP PASSWORD ----------------
 
-for(let i=start;i<end;i++){
-let b=document.createElement("button")
-b.innerText=channels[i].name
-if(i===current) b.classList.add("active")
-b.onclick=()=>play(i)
-div.appendChild(b)
-}
+function checkVIP(){
+
+if(sessionStorage.getItem("vipUnlocked") === "yes"){
+return true;
 }
 
-function play(i){
-current=i
-video.src=channels[i].url
-video.play()
-localStorage.setItem("iptv",i)
-build()
-freezeCheck()
+let password = prompt("رمز عبور VIP را وارد کنید:");
+
+if(password === PASSWORD){
+
+sessionStorage.setItem("vipUnlocked","yes");
+
+return true;
+
 }
+
+return false;
+
+}
+
+// ---------------- PARSE M3U ----------------
+
+function parseM3U(data){
+
+let lines = data.split(/\r?\n/);
+let result = [];
+let name = null;
+
+for(let line of lines){
+
+line = line.trim();
+
+if(!line) continue;
+
+if(line.startsWith("#EXTINF")){
+
+let comma = line.lastIndexOf(",");
+
+if(comma !== -1){
+name = line.substring(comma+1).trim();
+}
+
+if(!name){
+let match = line.match(/tvg-name="([^"]+)"/);
+name = match ? match[1] : "Unknown Channel";
+}
+
+}
+
+else if(!line.startsWith("#")){
+
+if(name){
+
+result.push({
+name:name,
+url:line
+});
+
+name = null;
+
+}
+
+}
+
+}
+
+return result;
+
+}
+
+// ---------------- LOAD PLAYLIST ----------------
+
+async function loadPlaylist(type){
+
+if(playlistCache[type]){
+return playlistCache[type];
+}
+
+showMessage("در حال دریافت لیست شبکه ها...");
+
+let response = await fetch(PLAYLISTS[type],{
+cache:"no-store"
+});
+
+if(!response.ok){
+throw new Error("خطا در دریافت پلی لیست");
+}
+
+let data = await response.text();
+
+let list = parseM3U(data);
+
+if(!list.length){
+throw new Error("پلی لیست خالی است");
+}
+
+playlistCache[type] = list;
+
+return list;
+
+}
+
+// ---------------- CHANGE SECTION ----------------
+
+async function changeSection(type){
+
+if(loading) return;
+
+if(type === "vip" && !checkVIP()){
+
+sectionSelect.value = section;
+return;
+
+}
+
+section = type;
+loading = true;
+
+try{
+
+channels = await loadPlaylist(type);
+
+fillChannels();
+
+if(channels.length){
+
+let index = selected[type];
+
+if(index >= channels.length){
+index = 0;
+}
+
+play(index);
+
+}
+
+}catch(error){
+
+showMessage(error.message);
+
+}finally{
+
+loading = false;
+
+}
+
+}
+
+// ---------------- CHANNEL MENU ----------------
+
+function fillChannels(){
+
+channelSelect.innerHTML = "";
+
+channels.forEach((channel,index)=>{
+
+let option = document.createElement("option");
+
+option.value = index;
+option.textContent = channel.name;
+
+channelSelect.appendChild(option);
+
+});
+
+channelSelect.value = selected[section];
+
+}
+
+// ---------------- PLAY CHANNEL ----------------
+
+function play(index){
+
+if(!channels[index]) return;
+
+selected[section] = index;
+
+let token = ++playToken;
+
+clearTimeout(reloadTimer);
+
+clearInterval(freezeTimer);
+
+lastTime = -1;
+
+channelSelect.value = index;
+
+video.src = channels[index].url;
+
+showMessage("در حال پخش: " + channels[index].name);
+
+video.play().then(()=>{
+
+if(token !== playToken) return;
+
+showMessage("در حال پخش: " + channels[index].name);
+
+}).catch(()=>{
+
+showMessage("پخش خودکار انجام نشد؛ بررسی پشتیبانی HLS یا اتصال لازم است");
+
+});
+
+freezeCheck();
+
+}
+
+// ---------------- RELOAD ----------------
 
 function reload(){
-video.src=channels[current].url
-video.play()
+
+if(!channels[selected[section]]) return;
+
+let token = playToken;
+
+video.src = channels[selected[section]].url;
+
+video.play().catch(()=>{
+
+if(token === playToken){
+scheduleReload();
 }
 
-function next(){
-current=(current+1)%channels.length
-play(current)
+});
+
 }
 
-function prev(){
-current=(current-1+channels.length)%channels.length
-play(current)
+// ---------------- AUTO RELOAD ----------------
+
+function scheduleReload(){
+
+clearTimeout(reloadTimer);
+
+reloadTimer = setTimeout(()=>{
+
+reload();
+
+},RELOAD_TIME);
+
 }
+
+// ---------------- FREEZE CHECK ----------------
 
 function freezeCheck(){
-clearInterval(freezeTimer)
-freezeTimer=setInterval(()=>{
-if(video.currentTime===lastTime){
-reload()
-}
-lastTime=video.currentTime
-},FREEZE_TIME)
+
+clearInterval(freezeTimer);
+
+lastTime = video.currentTime;
+
+freezeTimer = setInterval(()=>{
+
+if(video.paused || video.ended) return;
+
+if(video.readyState < 2) return;
+
+if(video.currentTime === lastTime){
+
+showMessage("اختلال در پخش - تلاش مجدد");
+
+reload();
+
 }
 
-video.onerror=function(){
-setTimeout(reload,RELOAD_TIME)
+lastTime = video.currentTime;
+
+},FREEZE_TIME);
+
 }
 
-window.onload=function(){
-let last=localStorage.getItem("iptv")
-if(last) current=parseInt(last)
-showSection(current<10?1:2)
-play(current)
+// ---------------- VIDEO EVENTS ----------------
+
+video.addEventListener("error",()=>{
+
+showMessage("خطای پخش - تلاش مجدد در ۱۰ ثانیه");
+
+scheduleReload();
+
+});
+
+// ---------------- SELECT EVENTS ----------------
+
+sectionSelect.addEventListener("change",()=>{
+
+changeSection(sectionSelect.value);
+
+});
+
+channelSelect.addEventListener("change",()=>{
+
+let index = Number(channelSelect.value);
+
+play(index);
+
+});
+
+// ---------------- FULLSCREEN ----------------
+
+async function toggleFullscreen(){
+
+try{
+
+if(!document.fullscreenElement){
+
+await shell.requestFullscreen();
+
+}else{
+
+await document.exitFullscreen();
+
 }
+
+}catch(error){
+
+showMessage("تمام صفحه در این دستگاه پشتیبانی نمی شود");
+
+}
+
+}
+
+// ---------------- DEFAULT FULLSCREEN ----------------
+
+window.addEventListener("load",()=>{
+
+changeSection("public");
+
+});
+
+// ---------------- FULLSCREEN ICON ----------------
+
+document.addEventListener("fullscreenchange",()=>{
+
+document.getElementById("fullscreenBtn").innerText =
+document.fullscreenElement ? "×" : "⛶";
+
+});
+
 </script>
 
 </body>
