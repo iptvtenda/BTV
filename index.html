@@ -1,10 +1,10 @@
-
 <!DOCTYPE html>
 <html lang="fa">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>BTV V8.0.5</title>
+<title>BTV V8.0.6</title>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1.6.15/dist/hls.min.js"></script>
 
 <style>
 *{box-sizing:border-box}
@@ -43,6 +43,13 @@ z-index:20;
 display:flex;
 gap:8px;
 direction:rtl;
+opacity:1;
+transition:opacity 0.6s ease;
+}
+
+.menuBar.hidden{
+opacity:0;
+pointer-events:none;
 }
 
 select{
@@ -82,6 +89,13 @@ background:rgba(15,22,40,.94);
 color:white;
 font-size:22px;
 cursor:pointer;
+opacity:1;
+transition:opacity 0.6s ease;
+}
+
+.fullscreenBtn.hidden{
+opacity:0;
+pointer-events:none;
 }
 
 #message{
@@ -96,6 +110,12 @@ border-radius:8px;
 font-size:13px;
 z-index:15;
 pointer-events:none;
+opacity:0;
+transition:opacity 0.4s ease;
+}
+
+#message.visible{
+opacity:1;
 }
 
 .playerShell:fullscreen{
@@ -140,7 +160,7 @@ left:12px;
 
 <video id="player" autoplay playsinline controls></video>
 
-<div class="menuBar">
+<div class="menuBar" id="menuBar">
 
 <select id="sectionSelect">
 <option value="public">شبکه های عمومی</option>
@@ -167,6 +187,7 @@ const PASSWORD = "150";
 
 const FREEZE_TIME = 10000;
 const RELOAD_TIME = 10000;
+const HIDE_MENU_TIME = 5000;   // ← زمان مخفی شدن منو
 
 const PLAYLISTS = {
 public:
@@ -178,6 +199,9 @@ vip:
 
 const video = document.getElementById("player");
 const shell = document.getElementById("playerShell");
+
+const menuBar = document.getElementById("menuBar");
+const fullscreenBtn = document.getElementById("fullscreenBtn");
 
 const sectionSelect = document.getElementById("sectionSelect");
 const channelSelect = document.getElementById("channelSelect");
@@ -198,15 +222,28 @@ vip:0
 
 let freezeTimer = null;
 let reloadTimer = null;
+let hideMenuTimer = null;      // ← تایمر مخفی کردن منو
 let lastTime = -1;
 let loading = false;
 let playToken = 0;
+let hls = null;
 
 // ---------------- MESSAGE ----------------
 
-function showMessage(text){
+let messageTimer = null;
+
+function showMessage(text, duration = 4000){
 
 message.innerText = text;
+message.classList.add("visible");
+
+clearTimeout(messageTimer);
+
+if(duration > 0){
+messageTimer = setTimeout(()=>{
+message.classList.remove("visible");
+}, duration);
+}
 
 }
 
@@ -290,7 +327,7 @@ if(playlistCache[type]){
 return playlistCache[type];
 }
 
-showMessage("در حال دریافت لیست شبکه ها...");
+showMessage("در حال دریافت لیست شبکه ها...", 0);
 
 let response = await fetch(PLAYLISTS[type],{
 cache:"no-store"
@@ -392,30 +429,105 @@ selected[section] = index;
 let token = ++playToken;
 
 clearTimeout(reloadTimer);
-
 clearInterval(freezeTimer);
 
 lastTime = -1;
-
 channelSelect.value = index;
 
-video.src = channels[index].url;
+showMessage("در حال بارگذاری: " + channels[index].name);
 
-showMessage("در حال پخش: " + channels[index].name);
+loadStream(channels[index].url, token);
 
-video.play().then(()=>{
+freezeCheck();
+
+}
+
+// ---------------- HLS.JS PLAYER ----------------
+
+function destroyHls(){
+
+if(hls){
+try{ hls.destroy(); }catch(e){}
+hls = null;
+}
+
+}
+
+function loadStream(url, token){
+
+destroyHls();
+
+video.pause();
+video.removeAttribute("src");
+video.load();
+
+if(window.Hls && Hls.isSupported()){
+
+hls = new Hls({
+enableWorker:true,
+lowLatencyMode:true,
+backBufferLength:30,
+maxBufferLength:30,
+manifestLoadingTimeOut:20000,
+levelLoadingTimeOut:20000,
+fragLoadingTimeOut:30000
+});
+
+hls.on(Hls.Events.MEDIA_ATTACHED,()=>{
 
 if(token !== playToken) return;
-
-showMessage("در حال پخش: " + channels[index].name);
-
-}).catch(()=>{
-
-showMessage("پخش خودکار انجام نشد؛ بررسی پشتیبانی HLS یا اتصال لازم است");
+hls.loadSource(url);
 
 });
 
-freezeCheck();
+hls.on(Hls.Events.MANIFEST_PARSED,()=>{
+
+if(token !== playToken) return;
+
+video.play().then(()=>{
+if(token === playToken){
+showMessage("در حال پخش: " + channels[selected[section]].name);
+}
+}).catch(()=>{
+if(token === playToken) scheduleReload();
+});
+
+});
+
+hls.on(Hls.Events.ERROR,(event,data)=>{
+
+if(token !== playToken || !data.fatal) return;
+
+if(data.type === Hls.ErrorTypes.NETWORK_ERROR){
+try{ hls.startLoad(); }catch(e){ scheduleReload(); }
+}else if(data.type === Hls.ErrorTypes.MEDIA_ERROR){
+try{ hls.recoverMediaError(); }catch(e){ scheduleReload(); }
+}else{
+scheduleReload();
+}
+
+});
+
+hls.attachMedia(video);
+
+}else if(video.canPlayType("application/vnd.apple.mpegurl")){
+
+// مرورگرهایی مثل Safari که HLS را به صورت بومی پشتیبانی می‌کنند
+video.src = url;
+
+video.play().then(()=>{
+if(token === playToken){
+showMessage("در حال پخش: " + channels[selected[section]].name);
+}
+}).catch(()=>{
+if(token === playToken) scheduleReload();
+});
+
+}else{
+
+showMessage("این مرورگر از پخش HLS پشتیبانی نمی‌کند");
+
+}
 
 }
 
@@ -425,17 +537,8 @@ function reload(){
 
 if(!channels[selected[section]]) return;
 
-let token = playToken;
-
-video.src = channels[selected[section]].url;
-
-video.play().catch(()=>{
-
-if(token === playToken){
-scheduleReload();
-}
-
-});
+let token = ++playToken;
+loadStream(channels[selected[section]].url, token);
 
 }
 
@@ -469,8 +572,6 @@ if(video.readyState < 2) return;
 
 if(video.currentTime === lastTime){
 
-showMessage("اختلال در پخش - تلاش مجدد");
-
 reload();
 
 }
@@ -483,12 +584,36 @@ lastTime = video.currentTime;
 
 // ---------------- VIDEO EVENTS ----------------
 
-video.addEventListener("error",()=>{
+video.addEventListener("error",(e)=>{
 
-showMessage("خطای پخش - تلاش مجدد در ۱۰ ثانیه");
+e.stopPropagation();
 
 scheduleReload();
 
+}, true);
+
+window.addEventListener("error", (e) => {
+const t = e.target;
+if (t && (t.tagName === "VIDEO" || t.tagName === "SOURCE")) {
+e.preventDefault();
+e.stopPropagation();
+}
+}, true);
+
+window.addEventListener("unhandledrejection", (e) => {
+if (e.reason && (
+e.reason.name === "NotSupportedError" ||
+e.reason.name === "AbortError" ||
+e.reason.name === "NotAllowedError"
+)) {
+e.preventDefault();
+}
+});
+
+window.addEventListener("beforeunload",()=>{
+clearTimeout(reloadTimer);
+clearInterval(freezeTimer);
+destroyHls();
 });
 
 // ---------------- SELECT EVENTS ----------------
@@ -543,10 +668,44 @@ changeSection("public");
 
 document.addEventListener("fullscreenchange",()=>{
 
-document.getElementById("fullscreenBtn").innerText =
+fullscreenBtn.innerText =
 document.fullscreenElement ? "×" : "⛶";
 
 });
+
+// ================== مخفی/نمایش منو ==================
+
+function showMenu(){
+
+menuBar.classList.remove("hidden");
+fullscreenBtn.classList.remove("hidden");
+
+clearTimeout(hideMenuTimer);
+hideMenuTimer = setTimeout(hideMenu, HIDE_MENU_TIME);
+
+}
+
+function hideMenu(){
+
+menuBar.classList.add("hidden");
+fullscreenBtn.classList.add("hidden");
+
+}
+
+// حرکت موس یا لمس → نمایش منو
+shell.addEventListener("mousemove", showMenu);
+shell.addEventListener("touchstart", showMenu, { passive: true });
+shell.addEventListener("touchmove", showMenu, { passive: true });
+
+// تعامل با خود منو، تایمر را ریست کند
+menuBar.addEventListener("mousemove", showMenu);
+menuBar.addEventListener("touchstart", showMenu, { passive: true });
+sectionSelect.addEventListener("change", showMenu);
+channelSelect.addEventListener("change", showMenu);
+fullscreenBtn.addEventListener("click", showMenu);
+
+// شروع تایمر اولیه
+showMenu();
 
 </script>
 
